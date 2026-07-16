@@ -24,3 +24,4 @@ fileProcessing
 
 # add running logs
 logs
+.agent/

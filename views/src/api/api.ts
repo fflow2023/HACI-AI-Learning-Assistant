@@ -142,7 +142,6 @@ export const remoteapi = async (
 				responseType: "stream",
 			})
 				.then((response) => {
-					let firstReasoningContentOutput = true;
 					let firstContentOutput = true;
 
 					// 流式处理响应数据
@@ -166,9 +165,6 @@ export const remoteapi = async (
 								) {
 									const choice = chunkJson.choices[0];
 									const delta = choice.delta || {};
-
-									// 获取思考过程信息
-									const reasoningContent = delta.reasoning_content;
 									// 获取结果内容
 									const content = delta.content;
 									// 获取完成原因
@@ -180,16 +176,6 @@ export const remoteapi = async (
 											finishReason,
 										);
 									}
-
-									// 打印思考过程：reasoning_content（如果有）
-									if (reasoningContent !== null) {
-										if (firstReasoningContentOutput) {
-											console.log("思考过程:");
-											firstReasoningContentOutput = false;
-										}
-										process.stdout.write(reasoningContent);
-									}
-
 									// 打印结果内容：content（如果有）
 									if (content !== null) {
 										if (firstContentOutput) {
@@ -213,8 +199,8 @@ export const remoteapi = async (
 };
 
 interface Delta {
-	reasoning_content: string | null;
-	content: string | null;
+	reasoning_content?: string | null;
+	content?: string | null;
 }
 
 interface Choice {
@@ -341,26 +327,10 @@ export function* fetchStreamData(
 						chunkJson.choices.length > 0
 					) {
 						const choice = chunkJson.choices[0];
-						const delta: Delta = choice.delta ?? {
-							reasoning_content: null,
-							content: null,
-						}; // 使用空值合并操作符
-
-						const reasoningContent: string | null = delta.reasoning_content;
-						const content: string | null = delta.content;
-						// const finishReason: string | undefined = choice.finish_reason;
-
-						// if (finishReason) {
-						// 	console.log("\n\n\n==>查看结束原因，如果是stop，表示是正常结束的。finish_reason =", finishReason);
-						// }
-
-						// 每次读取到数据后，yield 出 reasoningContent 或 content
-						if (reasoningContent !== null) {
-							yield reasoningContent; // 返回同步数据
-						}
-
-						if (content !== null) {
-							yield content; // 返回同步数据
+						const delta: Delta = choice.delta ?? {};
+						const content = delta.content;
+						if (typeof content === "string" && content.length > 0) {
+							yield content;
 						}
 					}
 				} catch (error) {

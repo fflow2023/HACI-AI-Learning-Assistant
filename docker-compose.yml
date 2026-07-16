@@ -39,13 +39,13 @@ services:
     networks:
       - haci-net
     # ===== GPU 支持（取消下方注释即可启用）=====
-    # deploy:
-    #   resources:
-    #     reservations:
-    #       devices:
-    #         - driver: nvidia
-    #           count: 1
-    #           capabilities: [gpu]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
 
   # ----- 后端 (NestJS Service) -----
   service:

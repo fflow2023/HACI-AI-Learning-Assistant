@@ -42,7 +42,7 @@ import DOMPurify from 'dompurify'
 
 // 类型定义
 type StreamSegment = {
-  type: 'reasoning' | 'answer'
+  type: 'answer'
   content: string
 }
 
@@ -103,14 +103,6 @@ marked.setOptions({
 const processedContent = computed(() => {
   return DOMPurify.sanitize(
     streamSegments.value.map(segment => {
-      if (segment.type === 'reasoning') {
-        // 创建文本节点自动转义HTML
-        const div = document.createElement('div')
-        div.textContent = segment.content
-        // 保留换行
-        const withBreaks = div.innerHTML.replace(/\n/g, '<br>')
-        return `<div class="segment-reasoning" style="white-space: pre-wrap;">${withBreaks}</div>`
-      }
       const parsed = marked.parse(segment.content)
       return `<div class="segment-answer">${parsed}</div>`
     }).join('')
@@ -136,8 +128,26 @@ const smartScroll = () => {
 // 流式数据处理
 const processStream = async (reader: ReadableStreamDefaultReader) => {
   const decoder = new TextDecoder()
-  let currentType: 'reasoning' | 'answer' = 'answer'
   let buffer = ''
+
+  const processLine = (line: string) => {
+    const trimmedLine = line.trim()
+    if (!trimmedLine.startsWith('data:')) return
+
+    const data = trimmedLine.slice('data:'.length).trim()
+    if (!data || data === '[DONE]') return
+
+    try {
+      const json = JSON.parse(data)
+      const content = json.choices?.[0]?.delta?.content
+
+      if (typeof content === 'string' && content.length > 0) {
+        appendContent(content)
+      }
+    } catch (e) {
+      console.error('JSON解析错误:', e, '原始内容:', data)
+    }
+  }
 
   try {
     while (true) {
@@ -146,72 +156,32 @@ const processStream = async (reader: ReadableStreamDefaultReader) => {
 
       buffer += decoder.decode(value, { stream: true })
       const lines = buffer.split('\n')
-
-      // 保留未完成的行
       buffer = lines.pop() || ''
 
       for (const line of lines) {
-        const dataPrefix = 'data: '
-        if (!line.startsWith(dataPrefix)) continue
-        
-        const content = line.slice(dataPrefix.length).trim()
-        if (content === '[DONE]') continue  // 添加DONE处理
-
-        try {
-          const json = JSON.parse(content)  // 移除非必要的slice
-          const delta = json.choices[0]?.delta || {}
-
-          if (delta.reasoning_content) {
-            currentType = 'reasoning'
-            appendContent(delta.reasoning_content, currentType)
-          }
-          
-          if (delta.content) {
-            if (currentType === 'reasoning') {
-              currentType = 'answer'
-              startNewSegment()
-            }
-            appendContent(delta.content, currentType)
-          }
-        } catch (e) {
-          console.error('JSON解析错误:', e, '原始内容:', content)
-        }
+        processLine(line)
       }
     }
 
-    // 处理剩余缓冲（修正解码方式）
+    buffer += decoder.decode()
     if (buffer) {
-      const remainingContent = decoder.decode()
-      if (remainingContent) {
-        appendContent(remainingContent, currentType)
-      }
+      processLine(buffer)
     }
   } finally {
     reader.releaseLock()
   }
 }
-
 // 内容追加逻辑
-const appendContent = (text: string, type: 'reasoning' | 'answer') => {
+const appendContent = (text: string) => {
   if (streamSegments.value.length === 0) {
-    streamSegments.value.push({ type, content: '' })
+    streamSegments.value.push({ type: 'answer', content: '' })
   }
-  
+
   const lastSegment = streamSegments.value[streamSegments.value.length - 1]
-  if (lastSegment.type !== type) {
-    streamSegments.value.push({ type, content: text })
-  } else {
-    lastSegment.content += text
-  }
-  
+  lastSegment.content += text
+
   smartScroll()
 }
-
-// 创建新段落
-const startNewSegment = () => {
-  streamSegments.value.push({ type: 'answer', content: '' })
-}
-
 // API 调用
 const callAIAPI = async (prompt: string, message: string) => {
   try {
@@ -377,22 +347,6 @@ onMounted(async () => {
 }
 
 /* 深度样式 */
-.stream-content :deep(.segment-reasoning) {
-  margin: 12px 0;
-  padding: 12px 16px;
-  background: #e6f1ea;
-  border-left: 4px solid #379f79;
-  border-radius: 4px;
-  white-space: pre-wrap;
-}
-
-.stream-content :deep(.segment-reasoning::before) {
-  content: "💡 思考过程：";
-  font-weight: 600;
-  color: #278562;
-  display: block;
-  margin-bottom: 8px;
-}
 
 .stream-content :deep(.segment-answer) {
   margin: 16px 0;
